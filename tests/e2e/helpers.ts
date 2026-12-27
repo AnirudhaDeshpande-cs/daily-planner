@@ -7,7 +7,7 @@ export async function addTask(page: Page, text: string, o: { list?: string; pri?
   await button(page, 'New task').click();
   await field(page).fill(text);
   if (o.list) await button(page, o.list).click();
-  if (o.pri) { await button(page, `Priority ${o.pri[0]}`).click(); await button(page, `Number ${o.pri[1]}`).click(); }
+  if (o.pri) { await button(page, `Priority ${o.pri[0]}`).click(); await button(page, `Number ${o.pri.slice(1)}`).click(); }
   if (o.start) await page.getByLabel('Start').fill(o.start);
   if (o.end) await page.getByLabel('End').fill(o.end);
   await button(page, 'Done').click();

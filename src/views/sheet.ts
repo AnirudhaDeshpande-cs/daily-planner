@@ -1,6 +1,6 @@
 import { ask, h } from '../dom';
 import { periodOf, resolveTimes, type Placed } from '../link';
-import type { Day, Task } from '../model';
+import { TASK_ROWS, type Day, type Task } from '../model';
 
 export type Group = Placed['group'];
 export const GROUP_NAMES: Record<Group, string> = { business: 'Business', personal: 'Personal' };
@@ -55,7 +55,7 @@ export function openTaskSheet({ day, group, index, start, changed, note }: Optio
 
   const letter = () => /^[A-Z]/.exec(t.pri)?.[0] ?? '', digit = () => /\d+$/.exec(t.pri)?.[0] ?? '';
   const letters = ['A', 'B', 'C'].map(v => h('button', { cls: 'choice', 'data-v': v, 'aria-label': `Priority ${v}`, onclick: () => { t.pri = letter() === v ? '' : v + digit(); update(); } }, v));
-  const digits = ['1', '2', '3', '4'].map(v => h('button', { cls: 'choice', 'data-v': v, 'aria-label': `Number ${v}`, onclick: () => { t.pri = (letter() || 'A') + (digit() === v ? '' : v); update(); } }, v));
+  const digits = Array.from({ length: TASK_ROWS }, (_, i) => String(i + 1)).map(v => h('button', { cls: 'choice', 'data-v': v, 'aria-label': `Number ${v}`, onclick: () => { t.pri = (letter() || 'A') + (digit() === v ? '' : v); update(); } }, v));
 
   const from = h('input', { type: 'time', 'aria-label': 'Start' }), to = h('input', { type: 'time', 'aria-label': 'End' });
   from.addEventListener('input', () => {
@@ -88,7 +88,8 @@ export function openTaskSheet({ day, group, index, start, changed, note }: Optio
   const dlg = h('dialog', { cls: 'task-sheet', 'aria-label': isNew ? 'New task' : 'Task' },
     h('div', { cls: 'sheet-head' }, name, h('button', { cls: 'btn primary', onclick: close }, 'Done')),
     h('div', { cls: 'field' }, h('span', {}, 'List'), h('div', { cls: 'choices' }, ...lists)),
-    h('div', { cls: 'field full' }, h('span', {}, 'Priority'), h('div', { cls: 'choices' }, ...letters, h('i', { cls: 'split' }), ...digits)),
+    h('div', { cls: 'field' }, h('span', {}, 'Priority'), h('div', { cls: 'choices' }, ...letters)),
+    h('div', { cls: 'numbers' }, ...digits),
     h('div', { cls: 'field' }, h('span', {}, 'Time'), h('div', { cls: 'choices times-row' }, from, h('span', {}, 'to'), to)),
     lengthRow,
     h('div', { cls: 'sheet-foot' },

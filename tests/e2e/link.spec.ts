@@ -70,6 +70,14 @@ test('entries from the first design still show, and lists sort by priority and s
   await expect(page.locator('.plan .tasks').nth(1)).toContainText('Fourteenth');
 });
 
+test('priorities go up to 13, one for every line, and sort in number order', async ({ page }) => {
+  await addTask(page, 'Last', { pri: 'A13' });
+  await addTask(page, 'Fifth', { pri: 'A5' });
+  await expect(page.locator('.plan .tasks').first().locator('.pri')).toHaveText(['A5', 'A13', '+']);
+  await task(page, 'Last').tap();
+  await expect(button(page, 'Number 13')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('says when it is ready offline, and repairs files iOS has cleared', async ({ page }) => {
   await expect(page.getByText('Ready offline in this browser.')).toBeVisible();
   await page.getByRole('button', { name: 'OK', exact: true }).tap();
