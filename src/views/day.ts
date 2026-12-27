@@ -103,6 +103,10 @@ export function dayView(day: Day, signature: string | undefined, filled: Set<ISO
       const lanes = lanesNear(p.first, p.last), rows = p.last - p.first + 1;
       const b = h('button', { cls: `block ${p.group}${rows < 3 ? ' slim' : ''}${lanes > 1 ? ' narrow' : ''}`, onclick: () => edit(p.group, p.index), 'aria-label': `${p.label}, ${p.time}` },
         h('span', {}, p.pri && h('b', {}, p.pri), p.pri && ' ', p.task), h('small', {}, (r => (r.end === null ? short(r.start!) : `${short(r.start!)} – ${short(r.end)}`))(resolveTimes(day[p.group][p.index]))));
+      // A note inside the box needs its line: keep the title to one line, and drop the time if the note sits right under it
+      const under = Object.entries(day.schedule).filter(([, v]) => v.trim()).map(([k]) => (Number(k.slice(0, 2)) - 6) * 4 + Number(k.slice(2)) / 15 - p.first).filter(n => n >= 0 && n < rows);
+      if (under.length) b.classList.add('has-note');
+      if (under.some(n => n < 2)) b.classList.add('note-high');
       place(b, p.first, p.last);
       b.style.left = `${p.lane / lanes * 100}%`; b.style.width = `calc(${100 / lanes}% - 3px)`;
       return b;
@@ -150,7 +154,7 @@ export function dayView(day: Day, signature: string | undefined, filled: Set<ISO
     el,
     add: () => edit('business'),
     mounted() {
-      new ResizeObserver(() => {
+      const fit = () => {
         if (!pager.isConnected || pager.clientWidth === width) return;
         const first = !width;
         width = pager.clientWidth;
@@ -161,7 +165,9 @@ export function dayView(day: Day, signature: string | undefined, filled: Set<ISO
           const firstTask = placeTasks(day)[0]?.first, now = day.date === today() ? (new Date().getHours() - 7) * 4 : undefined;
           schedule.scrollTop = Math.max(0, Math.min(now ?? firstTask ?? 4, firstTask ?? 99) * ROW - 12);
         }
-      }).observe(pager);
+      };
+      fit(); // at once, so a very early swipe isn't undone
+      new ResizeObserver(fit).observe(pager);
     },
   };
 }

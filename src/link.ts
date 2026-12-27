@@ -1,4 +1,4 @@
-import { formatTime, slot, type Day, type Task } from './model';
+import { formatTime, slot, TASK_ROWS, type Day, type Task } from './model';
 
 /** Places tasks that have a start time on the schedule. Nothing is copied: the plan stays the only source. */
 export type Period = 'AM' | 'PM';
@@ -65,4 +65,13 @@ export function placeTasks(day: Day): Placed[] {
     p.lane = lane;
   }
   return out;
+}
+
+/** The number after the highest one used with this letter in a list, so A is followed by A2 once A1 is there. */
+export function nextNumber(tasks: Task[], letter: string): number {
+  const used = tasks.map(t => /^([A-Z])(\d+)$/.exec(t.pri.trim().toUpperCase())).filter(m => m?.[1] === letter).map(m => Number(m![2]));
+  const next = Math.max(0, ...used) + 1;
+  if (next <= TASK_ROWS) return next;
+  for (let n = 1; n < TASK_ROWS; n++) if (!used.includes(n)) return n;
+  return TASK_ROWS;
 }

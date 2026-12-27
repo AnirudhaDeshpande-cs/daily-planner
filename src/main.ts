@@ -1,6 +1,6 @@
 import { backupIsDue } from './backup';
-import { addDays, addMonths, daysInMonth, iso, MAX_YEAR, MIN_YEAR, parts, today, weekOf } from './dates';
-import { h } from './dom';
+import { addDays, addMonths, bigDate, daysInMonth, iso, MAX_YEAR, MIN_YEAR, parts, today, weekOf } from './dates';
+import { h, icon } from './dom';
 import { watchKeyboard } from './keyboard';
 import { isHomeScreenApp, offline, prepareOffline } from './offline';
 import { Store } from './store';
@@ -23,17 +23,19 @@ let turn = 0;
 let hasFirstEntry = false;
 
 let addTask = () => {};
+const tab = (name: Parameters<typeof icon>[0], label: string, onclick: () => void) => h('button', { onclick }, icon(name), h('span', {}, label));
 const buttons: Record<string, HTMLButtonElement> = {
-  prev: h('button', { cls: 'arrow', onclick: () => step(-1) }, '‹'),
-  next: h('button', { cls: 'arrow', onclick: () => step(1) }, '›'),
-  today: h('button', { onclick: () => { date = today(); show('day'); } }, 'Today'),
-  month: h('button', { onclick: () => { if (view !== 'year') cal = parts(date); show('month'); } }, 'Month'),
-  year: h('button', { onclick: () => { if (view !== 'month') cal = parts(date); show('year'); } }, 'Year'),
-  add: h('button', { cls: 'plus', 'aria-label': 'New task', onclick: async () => { if (view !== 'day') await show('day'); addTask(); } }, '+'),
-  page: h('button', { onclick: () => show(view === 'page' ? 'day' : 'page') }, 'Page'),
-  settings: h('button', { onclick: () => { if (view !== 'settings') { back = view; show('settings'); } } }, 'Settings'),
+  today: tab('today', 'Today', () => { date = today(); show('day'); }),
+  month: tab('month', 'Month', () => { if (view !== 'year') cal = parts(date); show('month'); }),
+  year: tab('year', 'Year', () => { if (view !== 'month') cal = parts(date); show('year'); }),
+  page: tab('page', 'Page', () => show(view === 'page' ? 'day' : 'page')),
+  settings: tab('settings', 'Settings', () => { if (view !== 'settings') { back = view; show('settings'); } }),
 };
-app.append(offlineNotice, notice, stage, h('nav', { 'aria-label': 'Planner' }, ...Object.values(buttons)));
+const add = h('button', { cls: 'plus', 'aria-label': 'New task', onclick: async () => { if (view !== 'day') await show('day'); addTask(); } }, icon('plus'));
+const prev = h('button', { onclick: () => step(-1) }, icon('back')), next = h('button', { onclick: () => step(1) }, icon('forward'));
+const stepTitle = h('b', {});
+app.append(offlineNotice, notice, h('div', { cls: 'steps' }, stepTitle, prev, next), stage,
+  h('div', { cls: 'dock' }, h('nav', { 'aria-label': 'Planner' }, ...Object.values(buttons)), add));
 
 function step(n: number) {
   if (view === 'month') cal = { ...cal, ...addMonths(cal.y, cal.m, n) };
@@ -42,10 +44,10 @@ function step(n: number) {
   show(view);
 }
 
-async function show(next: View) {
+async function show(to: View) {
   const mine = ++turn;
   (document.activeElement as HTMLElement | null)?.blur?.(); // lets a half-typed time tidy itself up and be saved
-  view = next;
+  view = to;
   let el: HTMLElement, mounted = () => {};
   try {
     if (view === 'day' || view === 'page') {
@@ -82,11 +84,11 @@ async function show(next: View) {
   mounted();
   for (const [k, b] of Object.entries(buttons)) b.toggleAttribute('aria-current', k === view || (k === 'today' && view === 'day' && date === today()));
   app.dataset.view = view;
-  buttons.page.textContent = view === 'page' ? 'Write' : 'Page';
+  buttons.page.querySelector('span')!.textContent = view === 'page' ? 'Write' : 'Page';
   const unit = view === 'month' ? 'month' : view === 'year' ? 'year' : 'day';
-  buttons.prev.setAttribute('aria-label', `Previous ${unit}`);
-  buttons.next.setAttribute('aria-label', `Next ${unit}`);
-  buttons.prev.disabled = buttons.next.disabled = view === 'settings';
+  prev.setAttribute('aria-label', `Previous ${unit}`);
+  next.setAttribute('aria-label', `Next ${unit}`);
+  stepTitle.textContent = view === 'page' ? bigDate(date) : '';
 }
 
 let saveFailed = false;

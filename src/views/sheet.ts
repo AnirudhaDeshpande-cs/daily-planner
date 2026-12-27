@@ -1,5 +1,5 @@
 import { ask, h } from '../dom';
-import { periodOf, resolveTimes, type Placed } from '../link';
+import { nextNumber, periodOf, resolveTimes, type Placed } from '../link';
 import { TASK_ROWS, type Day, type Task } from '../model';
 
 export type Group = Placed['group'];
@@ -50,12 +50,21 @@ export function openTaskSheet({ day, group, index, start, changed, note }: Optio
     const to = freeRow(day, g);
     if (to < 0) { void ask(`${GROUP_NAMES[g]} is full: it holds 13 tasks, as on paper.`, 'OK', null); return; }
     day[group][row] = { pri: '', task: '', start: '', end: '' };
-    group = g; row = to; update();
+    group = g; row = to;
+    if (digit() && (auto || day[g].some(o => o.pri.trim().toUpperCase() === t.pri))) number(letter());
+    update();
   } }, GROUP_NAMES[g]));
 
   const letter = () => /^[A-Z]/.exec(t.pri)?.[0] ?? '', digit = () => /\d+$/.exec(t.pri)?.[0] ?? '';
-  const letters = ['A', 'B', 'C'].map(v => h('button', { cls: 'choice', 'data-v': v, 'aria-label': `Priority ${v}`, onclick: () => { t.pri = letter() === v ? '' : v + digit(); update(); } }, v));
-  const digits = Array.from({ length: TASK_ROWS }, (_, i) => String(i + 1)).map(v => h('button', { cls: 'choice', 'data-v': v, 'aria-label': `Number ${v}`, onclick: () => { t.pri = (letter() || 'A') + (digit() === v ? '' : v); update(); } }, v));
+  // Choosing a letter fills in the next free number for this list; a number tapped by hand is left alone.
+  const original = { pri: t.pri, group };
+  let auto = false;
+  const number = (l: string) => {
+    auto = true;
+    t.pri = group === original.group && original.pri.startsWith(l) ? original.pri : l + nextNumber(day[group].filter((_, i) => i !== row), l);
+  };
+  const letters = ['A', 'B', 'C'].map(v => h('button', { cls: 'choice', 'data-v': v, 'aria-label': `Priority ${v}`, onclick: () => { if (letter() === v) t.pri = ''; else number(v); update(); } }, v));
+  const digits = Array.from({ length: TASK_ROWS }, (_, i) => String(i + 1)).map(v => h('button', { cls: 'choice', 'data-v': v, 'aria-label': `Number ${v}`, onclick: () => { t.pri = (letter() || 'A') + (digit() === v && !auto ? '' : v); auto = false; update(); } }, v));
 
   const from = h('input', { type: 'time', 'aria-label': 'Start' }), to = h('input', { type: 'time', 'aria-label': 'End' });
   from.addEventListener('input', () => {
@@ -85,10 +94,10 @@ export function openTaskSheet({ day, group, index, start, changed, note }: Optio
 
   let after: (() => void) | undefined;
   const close = () => dlg.close();
+  const grip = h('div', { cls: 'sheet-head' }, h('b', {}, isNew ? 'New task' : 'Edit task'), h('button', { cls: 'btn primary', onclick: close }, 'Done'));
   const dlg = h('dialog', { cls: 'task-sheet', 'aria-label': isNew ? 'New task' : 'Task' },
-    h('div', { cls: 'sheet-head' }, name, h('button', { cls: 'btn primary', onclick: close }, 'Done')),
-    h('div', { cls: 'field' }, h('span', {}, 'List'), h('div', { cls: 'choices' }, ...lists)),
-    h('div', { cls: 'field' }, h('span', {}, 'Priority'), h('div', { cls: 'choices' }, ...letters)),
+    grip, name, h('div', { cls: 'choices segmented', role: 'group', 'aria-label': 'List' }, ...lists),
+    h('div', { cls: 'field' }, h('span', {}, 'Priority'), h('div', { cls: 'choices segmented' }, ...letters)),
     h('div', { cls: 'numbers' }, ...digits),
     h('div', { cls: 'field' }, h('span', {}, 'Time'), h('div', { cls: 'choices times-row' }, from, h('span', {}, 'to'), to)),
     lengthRow,
@@ -102,6 +111,12 @@ export function openTaskSheet({ day, group, index, start, changed, note }: Optio
   const vv = window.visualViewport;
   const place = () => { if (vv) { dlg.style.bottom = `${Math.max(0, document.documentElement.clientHeight - vv.height - vv.offsetTop)}px`; dlg.style.maxHeight = `${vv.height - 12}px`; } };
   vv?.addEventListener('resize', place); vv?.addEventListener('scroll', place);
+  // Pull the top of the sheet down to put it away. Everything is already saved.
+  let from0 = 0, pulled = 0;
+  grip.addEventListener('touchstart', e => { from0 = e.touches[0].clientY; pulled = 0; }, { passive: true });
+  grip.addEventListener('touchmove', e => { e.preventDefault(); pulled = Math.max(0, e.touches[0].clientY - from0); dlg.style.transform = `translateY(${pulled}px)`; }, { passive: false });
+  grip.addEventListener('touchend', () => { if (pulled > 90) close(); else dlg.style.transform = ''; });
+  grip.addEventListener('touchcancel', () => { dlg.style.transform = ''; });
   dlg.addEventListener('click', e => { if (e.target === dlg) close(); });
   dlg.addEventListener('close', () => { vv?.removeEventListener('resize', place); vv?.removeEventListener('scroll', place); dlg.remove(); changed(); after?.(); });
   document.body.append(dlg);

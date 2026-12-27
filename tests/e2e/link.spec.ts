@@ -78,6 +78,72 @@ test('priorities go up to 13, one for every line, and sort in number order', asy
   await expect(button(page, 'Number 13')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('pulling the task sheet down puts it away and keeps the task', async ({ page }) => {
+  await button(page, 'New task').tap();
+  await page.getByLabel('Task', { exact: true }).fill('Kept');
+  await page.locator('.sheet-head').evaluate(el => {
+    for (const [type, y] of [['touchstart', 10], ['touchmove', 150], ['touchend', 150]] as const) {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'touches', { value: [{ clientX: 100, clientY: y }] });
+      el.dispatchEvent(e);
+    }
+  });
+  await expect(page.locator('.task-sheet')).toHaveCount(0);
+  await expect(task(page, 'Kept')).toBeVisible();
+});
+
+test('a note inside a box is never covered by its title or time', async ({ page }) => {
+  await page.setViewportSize({ width: 734, height: 343 });
+  await button(page, 'OK').click();
+  await addTask(page, 'Call with Adam about the long contract renewal', { pri: 'A1', start: '09:00', end: '10:00' });
+  await page.waitForTimeout(600); // autosave
+  for (const minute of ['15', '30']) {
+    await page.evaluate(m => new Promise<void>(done => {
+      const req = indexedDB.open('daily-planner');
+      req.onsuccess = () => {
+        const tx = req.result.transaction('days', 'readwrite'), days = tx.objectStore('days'), get = days.get('2027-01-01');
+        get.onsuccess = () => days.put({ ...get.result, schedule: { ['09' + m]: 'Budget' } });
+        tx.oncomplete = () => { req.result.close(); done(); };
+      };
+    }), minute);
+    await page.reload();
+    const note = (await page.locator('button.note').boundingBox())!;
+    for (const part of await page.locator('.block > *:visible').all()) {
+      const b = (await part.boundingBox())!;
+      expect(b.y + b.height).toBeLessThanOrEqual(note.y + 3);
+    }
+  }
+});
+
+test('choosing a letter fills in the next number for that list', async ({ page }) => {
+  const add = async (name: string, letter: string, ...then: string[]) => {
+    await button(page, 'New task').tap();
+    await page.getByLabel('Task', { exact: true }).fill(name);
+    await button(page, `Priority ${letter}`).tap();
+    for (const b of then) await button(page, b).tap();
+    await button(page, 'Done').tap();
+  };
+  const pris = (i: number) => page.locator('.plan .tasks').nth(i).locator('.pri');
+  await add('One', 'A');
+  await add('Two', 'A');
+  await add('Three', 'A', 'Number 3'); // tapping the number it already chose keeps it
+  await add('Four', 'B');
+  await add('Five', 'A', 'Personal'); // each list counts on its own
+  await add('Six', 'A', 'Number 7');
+  await expect(pris(0)).toHaveText(['A1', 'A2', 'A3', 'A7', 'B1', '+']);
+  await expect(pris(1)).toHaveText(['A1', '+']);
+  // Changing letter and back returns the task's own number
+  await task(page, 'One').tap();
+  await button(page, 'Priority B').tap();
+  await expect(button(page, 'Number 2')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Priority A').tap();
+  await expect(button(page, 'Number 1')).toHaveAttribute('aria-pressed', 'true');
+  // Moving to a list where the number is taken gives it the next one
+  await button(page, 'Personal').tap();
+  await button(page, 'Done').tap();
+  await expect(pris(1)).toHaveText(['A1', 'A2', '+']);
+});
+
 test('says when it is ready offline, and repairs files iOS has cleared', async ({ page }) => {
   await expect(page.getByText('Ready offline in this browser.')).toBeVisible();
   await page.getByRole('button', { name: 'OK', exact: true }).tap();

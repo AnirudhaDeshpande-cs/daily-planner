@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeTasks, resolveTimes, slotKey, splitTime } from '../../src/link';
+import { nextNumber, placeTasks, resolveTimes, slotKey, splitTime } from '../../src/link';
 import { emptyDay } from '../../src/model';
 
 const at = (start: string, end = '') => {
@@ -38,5 +38,18 @@ describe('tasks on the schedule', () => {
   });
   it('leaves out tasks with no time, no text, or before 6 AM', () => {
     expect(day(['A1', 'x', '', ''], ['', '', '9:00', '10:00'], ['', 'early', '5:00 AM', ''])).toEqual([]);
+  });
+});
+
+describe('nextNumber', () => {
+  const list = (...pris: string[]) => pris.map(pri => ({ pri, task: 'x', start: '', end: '' }));
+  it('follows the highest number of the same letter', () => {
+    expect(nextNumber([], 'A')).toBe(1);
+    expect(nextNumber(list('A1', 'B4', 'A2'), 'A')).toBe(3);
+    expect(nextNumber(list('a1', 'A', ''), 'A')).toBe(2);
+    expect(nextNumber(list('A9'), 'A')).toBe(10);
+  });
+  it('fills a gap once 13 is used', () => {
+    expect(nextNumber(list('A1', 'A2', 'A13'), 'A')).toBe(3);
   });
 });
