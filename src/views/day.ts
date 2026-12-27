@@ -1,6 +1,6 @@
 import { bigDate, dailyLine, smallDate, today } from '../dates';
 import { bar, h, SPREAD } from '../dom';
-import { periodOf, placeTasks, resolveTimes, slotKey, splitTime, type Period } from '../link';
+import { periodOf, placeTasks, resolveTimes, slotKey, splitTime, type Period, type Placed } from '../link';
 import { formatTime, HOURS, QUARTERS, slot, type Day, type Task } from '../model';
 
 export const PAGES = ['Plan', 'Schedule', 'Journal'];
@@ -127,8 +127,10 @@ export function dayView(day: Day, signature: string | undefined, save: () => voi
           `${n}:${String(q).padStart(2, '0')} ${ap}`, 'schedule')));
     }));
   });
+  const boxes = h('div', { cls: 'boxes', 'aria-hidden': 'true' });
+  const hoursEl = h('div', { cls: 'hours' }, boxes, ...hours);
   const schedule = h('section', { cls: 'sheet schedule', 'aria-label': 'Schedule' }, header('left'),
-    h('div', { cls: 'body' }, bar('SCHEDULE  ·  6 AM – 12 AM'), h('div', { cls: 'hours' }, ...hours), h('div', { cls: 'midnight' }, '12 AM')));
+    h('div', { cls: 'body' }, bar('SCHEDULE  ·  6 AM – 12 AM'), hoursEl, h('div', { cls: 'midnight' }, '12 AM')));
 
   const quote = dailyLine(day.date);
   const notes = h('textarea', { cls: 'notes', 'aria-label': 'Notes, journal, ideas', autocomplete: 'off' });
@@ -157,31 +159,41 @@ export function dayView(day: Day, signature: string | undefined, save: () => voi
   });
   mark();
 
-  /** Shows planned tasks on the schedule: the text at the start time, and a strip down to the end time. */
-  let shown = '';
+  /** Shows planned tasks on the schedule, each in a box from its start time to its end time. */
+  let shown = '', placed: Placed[] = [];
+  const LANE = 12; // a task that overlaps another sits in its own box, stepped in by this much
+  function drawBoxes() {
+    const rows = [...schedule.querySelectorAll<HTMLElement>('.slot')], top = hoursEl.getBoundingClientRect().top + hoursEl.clientTop;
+    const spots = placed.map(p => {
+      const link = schedule.querySelector(`[data-task="${p.group}${p.index}"]`)!.getBoundingClientRect();
+      return { y: link.top - top, end: rows[p.last].getBoundingClientRect().bottom - top, x: rows[p.first].querySelector<HTMLElement>('.entry')!.offsetLeft + p.lane * LANE };
+    });
+    boxes.replaceChildren(...spots.map(s => {
+      const b = h('div', { cls: 'box' });
+      Object.assign(b.style, { top: `${s.y + 2}px`, height: `${s.end - s.y - 4}px`, left: `${s.x + 4}px` });
+      return b;
+    }));
+  }
   function showTasks() {
     periods.forEach(f => f());
     if (!ampm.hidden) markPeriod();
-    const placed = placeTasks(day), key = JSON.stringify(placed);
+    placed = placeTasks(day);
+    const key = JSON.stringify(placed);
     if (key === shown) return;
     shown = key;
     schedule.querySelectorAll<HTMLElement>('.slot').forEach((row, n) => {
       const here = placed.filter(p => p.first <= n && p.last >= n), starting = here.filter(p => p.first === n);
       const entry = row.querySelector<HTMLElement>('.entry')!, own = row.querySelector('textarea')!;
-      entry.querySelectorAll('.strip').forEach(s => s.remove());
-      for (const p of here) {
-        const strip = h('i', { cls: 'strip' });
-        strip.style.left = `${p.lane * 5}px`;
-        entry.prepend(strip);
-      }
-      entry.style.paddingLeft = here.length ? `${Math.max(...here.map(p => p.lane)) * 5 + 3}px` : '';
+      own.style.paddingLeft = here.length ? `${Math.max(...here.map(p => p.lane)) * LANE + 13}px` : '';
       entry.querySelector('.links')!.replaceChildren(...starting.map(p => h('button', {
-        cls: 'link', 'aria-label': `${p.label}, open in plan`, onclick: () => openTask(p.group, p.index),
-      }, p.label)));
+        cls: 'link', 'data-task': p.group + p.index, 'aria-label': `${p.label}, ${p.time}, open in plan`, onclick: () => openTask(p.group, p.index),
+      }, h('span', {}, p.pri && h('b', {}, p.pri), p.pri && p.task ? '  ' : null, p.task), h('small', {}, p.time))));
+      entry.querySelectorAll<HTMLElement>('.link').forEach((b, i) => { b.style.paddingLeft = `${starting[i].lane * LANE + 13}px`; });
       // The task fills its line, as if written there. Anything already written on that line stays visible below it.
       const hide = starting.length > 0 && !day.schedule[slotKey(n)] && document.activeElement !== own;
       if (own.hidden !== hide) { own.hidden = hide; if (!hide && width) autosize([own]); }
     });
+    if (width) drawBoxes();
   }
   function openTask(group: string, index: number) {
     if (!SPREAD.matches) go(0);
@@ -207,6 +219,7 @@ export function dayView(day: Day, signature: string | undefined, save: () => voi
           if (now) schedule.scrollTop = now.offsetTop - 8;
         }
       }).observe(pager);
+      new ResizeObserver(() => { if (hoursEl.isConnected) drawBoxes(); }).observe(hoursEl); // rows grow as notes wrap
     },
   };
 }

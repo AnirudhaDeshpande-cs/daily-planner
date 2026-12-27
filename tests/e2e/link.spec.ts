@@ -9,20 +9,29 @@ test('a timed task appears on the schedule and follows its edits', async ({ page
   await page.getByLabel('Business 1 task').fill('Call with Adam');
   await page.getByLabel('Business 1 start time').fill('1000');
   await page.getByLabel('Business 1 end time').fill('1130');
-  await expect(page.locator(`${slot('1000')} .link`)).toHaveText('A1  Call with Adam');
-  await expect(page.locator('.strip')).toHaveCount(6);
+  await expect(page.locator(`${slot('1000')} .link`)).toContainText('A1  Call with Adam');
+  // One box, from the top of the 10:00 row to the bottom of the 11:15 row
+  const edges = async () => {
+    const [box, a, z] = await page.evaluate(q => q.map(s => document.querySelector(s)!.getBoundingClientRect().toJSON()), ['.box', slot('1000'), slot('1115')]);
+    return Math.max(Math.abs(box.y - a.y), Math.abs(box.y + box.height - z.y - z.height));
+  };
+  await expect(page.locator('.box')).toHaveCount(1);
+  await expect.poll(edges).toBeLessThan(4);
+  await page.getByLabel('10:30 AM', { exact: true }).fill('A long note written inside the box, which makes this row taller than it was before');
+  await expect.poll(edges).toBeLessThan(4);
+  await page.getByLabel('10:30 AM', { exact: true }).fill('');
   await page.getByLabel('Business 1 start time').fill('900');
   await expect(page.locator('.link')).toHaveCount(1);
   await expect(page.locator(`${slot('0900')} .link`)).toBeVisible();
   await expect(page.getByLabel('9:00 AM', { exact: true })).toHaveValue('My own note');
   await page.waitForTimeout(600);
   await page.reload();
-  await expect(page.locator(`${slot('0900')} .link`)).toHaveText('A1  Call with Adam');
+  await expect(page.locator(`${slot('0900')} .link`)).toContainText('A1  Call with Adam');
   await page.getByRole('button', { name: 'Page', exact: true }).tap();
   await expect(page.locator('.paper')).toContainText('A1  Call with Adam  ·  My own note');
   await page.getByRole('button', { name: 'Write', exact: true }).tap();
   await page.getByLabel('Business 1 start time').fill('');
-  await expect(page.locator('.link, .strip')).toHaveCount(0);
+  await expect(page.locator('.link, .box')).toHaveCount(0);
   await expect(page.getByLabel('10:00 AM', { exact: true })).toHaveCount(1);
 });
 
@@ -36,11 +45,11 @@ test('PM button moves a task to the evening, and is remembered', async ({ page }
   await page.getByLabel('Personal 1 end time').fill('830');
   await page.getByLabel('Personal 1 end time').blur();
   await expect(start).toHaveValue('7:00');
-  await expect(page.locator(`${slot('1900')} .link`)).toHaveText('Dinner');
-  await expect(page.locator('.strip')).toHaveCount(6);
+  await expect(page.locator(`${slot('1900')} .link`)).toContainText('Dinner');
+  await expect(page.locator('.box')).toHaveCount(1);
   await page.waitForTimeout(600);
   await page.reload();
-  await expect(page.locator(`${slot('1900')} .link`)).toHaveText('Dinner');
+  await expect(page.locator(`${slot('1900')} .link`)).toContainText('Dinner');
   await page.getByRole('tab', { name: 'Schedule' }).tap();
   await page.locator('.link').tap();
   await expect(page.getByLabel('Personal 1 task')).toBeFocused();

@@ -23,7 +23,7 @@ describe('tasks on the schedule', () => {
   const day = (...t: [string, string, string, string][]) => {
     const d = emptyDay('2027-01-01');
     t.forEach(([pri, task, start, end], i) => { d.business[i] = { pri, task, start, end }; });
-    return placeTasks(d).map(p => [p.label, slotKey(p.first), slotKey(p.last), p.lane]);
+    return placeTasks(d).map(p => [p.label + p.exact, slotKey(p.first), slotKey(p.last), p.lane]);
   };
   it('fills from start to end', () => {
     expect(day(['A1', 'Call with Adam', '9:00', '10:30'])).toEqual([['A1  Call with Adam', '0900', '1015', 0]]);

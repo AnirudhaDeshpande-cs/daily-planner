@@ -56,6 +56,10 @@ class Sheet {
     return el;
   }
   rect(x: number, y: number, w: number, hh: number, fill: string) { this.add('rect', { x, y: H - y - hh, width: w, height: hh, fill }); }
+  /** An outlined box, given its top edge. */
+  box(x: number, top: number, w: number, hh: number) {
+    this.add('rect', { x, y: H - top, width: w, height: hh, fill: TINT, stroke: ACC, 'stroke-width': 0.8 });
+  }
   line(x0: number, y0: number, x1: number, y1: number, stroke: string, w: number, dash = '') {
     this.add('line', { x1: x0, y1: H - y0, x2: x1, y2: H - y1, stroke, 'stroke-width': w, ...(dash && { 'stroke-dasharray': dash }) });
   }
@@ -152,7 +156,7 @@ export function planPage(day: Day, signature?: string): SVGSVGElement {
   c.rect(sx0, bottom + 2, lab, yy - bottom - 2, TINT);
   const placed = placeTasks(day);
   let y = yy;
-  HOURS.forEach((hour, i) => {
+  for (const hour of HOURS) {
     const hh = String(hour <= 12 ? hour : hour - 12);
     c.text(hh, sx0 + 2.5, y - 7.2, 8.2, INK, 'bold');
     c.text(hour < 12 ? 'AM' : 'PM', sx0 + 2.5 + textWidth(hh, 8.2, 'bold') + 0.8, y - 7.2, 4.4, ACC, 'bold');
@@ -162,16 +166,26 @@ export function planPage(day: Day, signature?: string): SVGSVGElement {
       if (q === 2) c.line(sx0 + lab - 11, yb, sx1, yb, ACC, 0.75);
       else c.line(sx0 + lab, yb, sx1, yb, LINE, 0.3, '0.8 1.4');
     }
-    for (const q of [0, 1, 2, 3]) {
-      const n = i * 4 + q, here = placed.filter(p => p.first <= n && p.last >= n);
-      const inset = here.length ? Math.max(...here.map(p => p.lane)) * 2.2 + 1.6 : 0;
-      const text = [...placed.filter(p => p.first === n).map(p => p.label), day.schedule[slotKey(n)]?.trim()].filter(Boolean).join('  ·  ');
-      c.entry(text, sx0 + lab + 3 + inset, y - (q + 1) * sh + 1.6, schedW - lab - 5 - inset, 6.2, 4.2);
-    }
     y -= 4 * sh;
     c.hline(sx0, sx1, y, INK, 0.8);
-  });
-  for (const p of placed) c.rect(sx0 + lab + 1.2 + p.lane * 2.2, yy - (p.last + 1) * sh + 0.6, 1.4, (p.last - p.first + 1) * sh - 1.2, ACC);
+  }
+  // Tasks are boxed over the printed lines, from start to end; writing goes on top.
+  const boxX = (lane: number) => sx0 + lab + 1.6 + lane * 3.4;
+  for (const p of placed) c.box(boxX(p.lane), yy - p.first * sh - 0.8, sx1 - 0.6 - boxX(p.lane), (p.last - p.first + 1) * sh - 1.6);
+  const taken = (n: number) => !!day.schedule[slotKey(n)]?.trim() || placed.some(p => p.first === n);
+  for (let n = 0; n < HOURS.length * 4; n++) {
+    const here = placed.filter(p => p.first <= n && p.last >= n), starting = here.filter(p => p.first === n);
+    const x = here.length ? boxX(Math.max(...here.map(p => p.lane))) + 2.2 : sx0 + lab + 3, w = sx1 - 2 - x;
+    const text = [...starting.map(p => p.label + p.exact), day.schedule[slotKey(n)]?.trim()].filter(Boolean).join('  ·  ');
+    if (!text) continue;
+    const base = (row: number) => yy - (row + 1) * sh + (starting.length ? 1.1 : 1.7);
+    // A long task uses the free rows inside its box before it shrinks.
+    let free = 1;
+    while (starting.length && starting.every(p => p.last >= n + free) && !taken(n + free)) free++;
+    const rows = wrap(text, 6.2, w);
+    if (rows.length <= free) rows.forEach((t, i) => c.text(t, x, base(n + i), 6.2));
+    else c.entry(text, x, base(n), w, 6.2, 4.2);
+  }
   c.text('12 AM', sx0 + 2.5, bottom - 7, 6, INK, 'bold');
   c.hline(sx0, sx1, yy, INK, 0.8);
   c.line(sx0 + lab, yy, sx0 + lab, bottom + 2, ACC, 0.6);

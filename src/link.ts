@@ -37,20 +37,24 @@ export function resolveTimes(t: Pick<Task, 'start' | 'end'>): { start: number | 
 }
 export const periodOf = (minutes: number): Period => (minutes % LAST < 720 ? 'AM' : 'PM');
 
-export interface Placed { group: 'business' | 'personal'; index: number; label: string; first: number; last: number; lane: number }
+export interface Placed { group: 'business' | 'personal'; index: number; pri: string; task: string; label: string; time: string; exact: string; first: number; last: number; lane: number }
 export const slotKey = (n: number) => slot(6 + Math.floor(n / 4), (n % 4) * 15);
 
 /** Tasks on the schedule. first and last are quarter-hour rows counted from 6 AM; lane keeps overlaps apart. */
 export function placeTasks(day: Day): Placed[] {
   const out: Placed[] = [];
   for (const group of ['business', 'personal'] as const) day[group].forEach((t, index) => {
-    const text = [t.pri.trim(), t.task.trim()].filter(Boolean).join('  ');
+    const pri = t.pri.trim(), task = t.task.trim(), label = [pri, task].filter(Boolean).join('  ');
     const { start, end } = resolveTimes(t);
-    if (!text || start === null || start < FIRST || start >= LAST) return;
+    if (!label || start === null || start < FIRST || start >= LAST) return;
     const first = Math.floor((start - FIRST) / 15);
     const last = end === null ? first : Math.max(first, Math.ceil((Math.min(end, LAST) - FIRST) / 15) - 1);
-    const exact = start % 15 ? ` (${splitTime(t.start).time})` : '';
-    out.push({ group, index, label: text + exact, first, last, lane: 0 });
+    const from = formatTime(splitTime(t.start).time), to = end === null ? '' : formatTime(splitTime(t.end).time);
+    out.push({
+      group, index, pri, task, label, first, last, lane: 0,
+      time: to ? `${from} – ${to}` : from,
+      exact: start % 15 ? ` (${from})` : '', // the row alone can't show 9:10
+    });
   });
   out.sort((a, b) => a.first - b.first);
   const busyUntil: number[] = [];
