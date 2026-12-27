@@ -1,5 +1,5 @@
 import { backupIsDue } from './backup';
-import { addDays, addMonths, daysInMonth, iso, MAX_YEAR, MIN_YEAR, parts, today } from './dates';
+import { addDays, addMonths, daysInMonth, iso, MAX_YEAR, MIN_YEAR, parts, today, weekOf } from './dates';
 import { h } from './dom';
 import { watchKeyboard } from './keyboard';
 import { isHomeScreenApp, offline, prepareOffline } from './offline';
@@ -22,12 +22,14 @@ let lastToday = date;
 let turn = 0;
 let hasFirstEntry = false;
 
+let addTask = () => {};
 const buttons: Record<string, HTMLButtonElement> = {
   prev: h('button', { cls: 'arrow', onclick: () => step(-1) }, '‹'),
-  today: h('button', { onclick: () => { date = today(); show('day'); } }, 'Today'),
   next: h('button', { cls: 'arrow', onclick: () => step(1) }, '›'),
+  today: h('button', { onclick: () => { date = today(); show('day'); } }, 'Today'),
   month: h('button', { onclick: () => { if (view !== 'year') cal = parts(date); show('month'); } }, 'Month'),
   year: h('button', { onclick: () => { if (view !== 'month') cal = parts(date); show('year'); } }, 'Year'),
+  add: h('button', { cls: 'plus', 'aria-label': 'New task', onclick: async () => { if (view !== 'day') await show('day'); addTask(); } }, '+'),
   page: h('button', { onclick: () => show(view === 'page' ? 'day' : 'page') }, 'Page'),
   settings: h('button', { onclick: () => { if (view !== 'settings') { back = view; show('settings'); } } }, 'Settings'),
 };
@@ -50,15 +52,16 @@ async function show(next: View) {
       const [day, signature] = await Promise.all([store.getDay(date), store.getSetting('signature')]);
       if (view === 'page') el = pageView(day, signature);
       else {
-        const v = dayView(day, signature, () => {
+        const days = weekOf(date), filled = await store.datesWithEntries(days[0], days[6]);
+        const v = dayView(day, signature, filled, () => {
           store.edit(day);
           if (!hasFirstEntry) {
             hasFirstEntry = true;
             void store.setSetting('firstEntryAt', Date.now()).catch(() => { hasFirstEntry = false; });
             void navigator.storage?.persist?.().catch(() => {});
           }
-        });
-        el = v.el; mounted = v.mounted;
+        }, d => { date = d; void show('day'); });
+        el = v.el; mounted = v.mounted; addTask = v.add;
       }
     } else if (view === 'month') {
       const { y, m } = cal;
@@ -77,7 +80,8 @@ async function show(next: View) {
   if (mine !== turn) return; // a newer tap has taken over
   stage.replaceChildren(el);
   mounted();
-  for (const [k, b] of Object.entries(buttons)) b.toggleAttribute('aria-current', k === view);
+  for (const [k, b] of Object.entries(buttons)) b.toggleAttribute('aria-current', k === view || (k === 'today' && view === 'day' && date === today()));
+  app.dataset.view = view;
   buttons.page.textContent = view === 'page' ? 'Write' : 'Page';
   const unit = view === 'month' ? 'month' : view === 'year' ? 'year' : 'day';
   buttons.prev.setAttribute('aria-label', `Previous ${unit}`);

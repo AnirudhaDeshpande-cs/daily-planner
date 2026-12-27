@@ -42,6 +42,11 @@ export function addMonths(y: number, m: number, n: number) {
   const year = Math.floor(i / 12);
   return year < MIN_YEAR || year > MAX_YEAR ? { y, m } : { y: year, m: i - year * 12 + 1 };
 }
+/** The seven days, Sunday first, of the week that holds this date. */
+export function weekOf(date: ISODate): ISODate[] {
+  const { y, m, d } = parts(date), back = utc(y, m, d).getUTCDay();
+  return Array.from({ length: 7 }, (_, i) => addDays(date, i - back));
+}
 export const daysInMonth = (y: number, m: number) => utc(y, m + 1, 0).getUTCDate();
 
 export function dayOfYear(date: ISODate): number {

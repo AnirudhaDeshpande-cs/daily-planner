@@ -1,7 +1,7 @@
 # Daily Planner
 
 An offline daily planner for iPhone, installed from Safari with Share > Add to Home Screen.
-Tasks with a start time also appear on the schedule (see `src/link.ts`).
+Tasks with a start time are boxed on the schedule (see `src/link.ts`).
 Everything you write stays on the phone, in IndexedDB. There is no account, server or tracking.
 
 - `npm install`, then `npm run dev` to work on it

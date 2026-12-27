@@ -1,59 +1,73 @@
 import { expect, test } from '@playwright/test';
+import { addTask, block, button, task } from './helpers';
 
 test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2027-01-01T05:30:00-05:00')); await page.goto('./'); });
-const slot = (n: string) => `[data-slot="${n}"]`;
-
-test('a timed task appears on the schedule and follows its edits', async ({ page }) => {
-  await page.getByLabel('9:00 AM', { exact: true }).fill('My own note');
-  await page.getByLabel('Business 1 priority').fill('A1');
-  await page.getByLabel('Business 1 task').fill('Call with Adam');
-  await page.getByLabel('Business 1 start time').fill('1000');
-  await page.getByLabel('Business 1 end time').fill('1130');
-  await expect(page.locator(`${slot('1000')} .link`)).toContainText('A1  Call with Adam');
-  // One box, from the top of the 10:00 row to the bottom of the 11:15 row
-  const edges = async () => {
-    const [box, a, z] = await page.evaluate(q => q.map(s => document.querySelector(s)!.getBoundingClientRect().toJSON()), ['.box', slot('1000'), slot('1115')]);
-    return Math.max(Math.abs(box.y - a.y), Math.abs(box.y + box.height - z.y - z.height));
-  };
-  await expect(page.locator('.box')).toHaveCount(1);
-  await expect.poll(edges).toBeLessThan(4);
-  await page.getByLabel('10:30 AM', { exact: true }).fill('A long note written inside the box, which makes this row taller than it was before');
-  await expect.poll(edges).toBeLessThan(4);
-  await page.getByLabel('10:30 AM', { exact: true }).fill('');
-  await page.getByLabel('Business 1 start time').fill('900');
-  await expect(page.locator('.link')).toHaveCount(1);
-  await expect(page.locator(`${slot('0900')} .link`)).toBeVisible();
-  await expect(page.getByLabel('9:00 AM', { exact: true })).toHaveValue('My own note');
-  await page.waitForTimeout(600);
-  await page.reload();
-  await expect(page.locator(`${slot('0900')} .link`)).toContainText('A1  Call with Adam');
-  await page.getByRole('button', { name: 'Page', exact: true }).tap();
-  await expect(page.locator('.paper')).toContainText('A1  Call with Adam  ·  My own note');
-  await page.getByRole('button', { name: 'Write', exact: true }).tap();
-  await page.getByLabel('Business 1 start time').fill('');
-  await expect(page.locator('.link, .box')).toHaveCount(0);
-  await expect(page.getByLabel('10:00 AM', { exact: true })).toHaveCount(1);
+/** Quarter-hour rows a box covers, counted from 6 AM */
+const rows = (el: ReturnType<typeof block>) => el.evaluate(b => {
+  const top = b.closest('.grid-hours')!.getBoundingClientRect().top, r = b.getBoundingClientRect();
+  return [Math.round((r.top - top) / 21), Math.round((r.bottom - top) / 21)];
 });
 
-test('PM button moves a task to the evening, and is remembered', async ({ page }) => {
-  await page.getByLabel('Personal 1 task').fill('Dinner');
-  const start = page.getByLabel('Personal 1 start time');
-  await start.tap();
-  await start.fill('7');
-  await page.getByRole('button', { name: 'PM', exact: true }).tap();
-  await expect(start).toBeFocused();
-  await page.getByLabel('Personal 1 end time').fill('830');
-  await page.getByLabel('Personal 1 end time').blur();
-  await expect(start).toHaveValue('7:00');
-  await expect(page.locator(`${slot('1900')} .link`)).toContainText('Dinner');
-  await expect(page.locator('.box')).toHaveCount(1);
+test('a timed task is boxed on the schedule and follows its edits', async ({ page }) => {
+  await addTask(page, 'Call with Adam', { pri: 'A1', start: '09:00', end: '10:30' });
+  expect(await rows(block(page, 'Call with Adam'))).toEqual([12, 18]);
+  await task(page, 'Call with Adam').tap();
+  await page.getByLabel('Start').fill('19:00');
+  await expect(page.getByLabel('End')).toHaveValue('20:30'); // keeps its length
+  await button(page, '2 hr').tap();
+  await button(page, 'Personal').tap();
+  await button(page, 'Done').tap();
+  expect(await rows(block(page, 'Call with Adam'))).toEqual([52, 60]);
+  await expect(page.locator('.block.personal')).toHaveCount(1);
   await page.waitForTimeout(600);
   await page.reload();
-  await expect(page.locator(`${slot('1900')} .link`)).toContainText('Dinner');
+  expect(await rows(block(page, 'Call with Adam'))).toEqual([52, 60]);
+  await button(page, 'Page').tap();
+  await expect(page.locator('.paper')).toContainText('A1  Call with Adam');
+  await button(page, 'Write').tap();
+  await task(page, 'Call with Adam').tap();
+  await button(page, 'Delete task').tap();
+  await button(page, 'Delete').tap();
+  await expect(page.locator('.block')).toHaveCount(0);
+  await expect(task(page, 'Call with Adam')).toHaveCount(0);
+});
+
+test('tapping an empty time adds a task or a note there', async ({ page }) => {
   await page.getByRole('tab', { name: 'Schedule' }).tap();
-  await page.locator('.link').tap();
-  await expect(page.getByLabel('Personal 1 task')).toBeFocused();
-  await expect(page.getByLabel('Personal 1 task')).toBeInViewport();
+  await page.waitForTimeout(700);
+  const at = async (hour: number, y: number) => { const b = (await page.locator(`.hr[data-hour="${hour}"]`).boundingBox())!; await page.touchscreen.tap(250, b.y + y); };
+  await at(8, 50);
+  await expect(page.getByLabel('Start')).toHaveValue('08:30');
+  await button(page, 'Write a note here instead').tap();
+  await page.locator('textarea.note').fill('Post letters');
+  await page.locator('textarea.note').press('Enter');
+  await expect(page.locator('button.note')).toHaveText('Post letters');
+  await expect(page.locator('.block')).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(page.locator('button.note')).toHaveText('Post letters');
+});
+
+test('entries from the first design still show, and lists sort by priority and stop at 13', async ({ page }) => {
+  await page.evaluate(() => new Promise<void>((done, fail) => {
+    const req = indexedDB.open('daily-planner');
+    req.onerror = () => fail(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('days', 'readwrite');
+      tx.objectStore('days').put({ date: '2027-01-01', updatedAt: 1, notes: '', review: [], waiting: [], schedule: { '0915': 'Old note' }, personal: [],
+        business: [{ pri: 'B1', task: 'Second', start: '9:00', end: '10:00' }, { pri: 'A1', task: 'First', start: '7:00 PM', end: '8:00' },
+          ...Array.from({ length: 11 }, (_, i) => ({ pri: 'C' + (i + 1), task: 'Row ' + (i + 1), start: '', end: '' }))] });
+      tx.oncomplete = () => { req.result.close(); done(); };
+    };
+  }));
+  await page.reload();
+  await expect(page.locator('.plan .task .pri').first()).toHaveText('A1');
+  expect((await page.locator('.plan .tasks').first().locator('.pri').allTextContents()).slice(0, 4)).toEqual(['A1', 'B1', 'C1', 'C2']);
+  expect(await rows(block(page, 'First'))).toEqual([52, 56]);
+  await expect(page.locator('button.note')).toHaveText('Old note');
+  await expect(button(page, 'Add a business task')).toHaveCount(0);
+  await addTask(page, 'Fourteenth'); // goes to the list that has room
+  await expect(page.locator('.plan .tasks').nth(1)).toContainText('Fourteenth');
 });
 
 test('says when it is ready offline, and repairs files iOS has cleared', async ({ page }) => {
