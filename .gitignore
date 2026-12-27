@@ -1,0 +1,13 @@
+# Private: never commit or deploy
+/reference/
+/PROMPT.md
+*signature*.png
+*signature*.jpg
+planner-backup-*.json
+
+node_modules/
+dist/
+screenshots/
+test-results/
+playwright-report/
+.env*
