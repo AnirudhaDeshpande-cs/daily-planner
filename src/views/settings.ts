@@ -1,5 +1,6 @@
 import { backupFileName, createBackup, parseBackup, restoreBackup, type Backup } from '../backup';
 import { ask, bar, h } from '../dom';
+import { isHomeScreenApp, offline } from '../offline';
 import type { Store } from '../store';
 
 const niceDate = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -98,6 +99,11 @@ export async function settingsView(store: Store, close: () => void, refresh: () 
         if (await ask('Remove your signature from this phone?', 'Remove')) { await store.setSetting('signature', undefined); refresh(); }
       }) }, 'Remove')),
     h('p', { cls: 'hint' }, 'Kept only on this phone and in your backups. It is never uploaded.'),
+    bar('OFFLINE'),
+    h('p', { cls: 'offline-status' }, offline.status === 'ready' ? 'Ready: the planner opens without a connection.'
+      : offline.status === 'preparing' ? 'Being saved for offline use. Keep the planner open and stay online.'
+      : `Not ready yet. ${offline.reason}`),
+    h('p', { cls: 'hint' }, isHomeScreenApp() ? 'You are in the Home Screen app.' : 'You are in the browser, not the Home Screen app. Write only in the Home Screen app.'),
     bar('STORAGE'),
     h('p', {}, persisted ? 'Protected: iOS will not clear your entries to free up space.' : 'Saved on this phone. iOS has not confirmed protected storage, so keep regular backups.'));
 }

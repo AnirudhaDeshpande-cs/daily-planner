@@ -1,6 +1,7 @@
 import { bigDate, dailyLine, smallDate } from '../dates';
 import { h, SPREAD } from '../dom';
-import { HOURS, slot, type Day, type Task } from '../model';
+import { periodOf, placeTasks, resolveTimes, slotKey, splitTime } from '../link';
+import { HOURS, type Day, type Task } from '../model';
 
 // A direct port of the drawing code behind the printed PDF. Units are points and y runs upwards,
 // as in the original, so every number can be compared with it.
@@ -121,8 +122,11 @@ function actions(c: Sheet, x0: number, x1: number, yy: number, title: string, ro
     c.text(':', tc - 14.2, yb + 4, 6, t.start ? 'none' : LINE, 'normal', 'middle');
     c.text('–', tc, yb + 4, 6, t.start || t.end ? INK : LINE, 'normal', 'middle');
     c.text(':', tc + 15.9, yb + 4, 6, t.end ? 'none' : LINE, 'normal', 'middle');
-    c.text(t.start, tc - 12.3, yb + 4, 6.5, INK, 'normal', 'middle');
-    c.text(t.end, tc + 12.3, yb + 4, 6.5, INK, 'normal', 'middle');
+    const at = resolveTimes(t);
+    for (const [value, x, minutes] of [[t.start, tc - 12.3, at.start], [t.end, tc + 12.3, at.end]] as const) {
+      c.text(splitTime(value).time, x, yb + (minutes === null ? 4 : 5.6), 6.5, INK, 'normal', 'middle');
+      if (value && minutes !== null) c.text(periodOf(minutes), x, yb + 1.6, 3.4, ACC, 'bold', 'middle');
+    }
     c.text(t.pri, x0 + priW / 2, yb + 4, Math.min(8, 8 * 15 / (textWidth(t.pri, 8, 'bold') || 1)), INK, 'bold', 'middle');
     c.entry(t.task, x0 + priW + 3, yb + 4, x1 - timeW - 3 - (x0 + priW + 3), 8.2, 6, true);
     c.hline(x0, x1, yb);
@@ -146,8 +150,9 @@ export function planPage(day: Day, signature?: string): SVGSVGElement {
   yy = c.bar(sx0, top, schedW, 'SCHEDULE  ·  6 AM – 12 AM');
   const sh = (yy - bottom - 2) / (HOURS.length * 4), lab = 30;
   c.rect(sx0, bottom + 2, lab, yy - bottom - 2, TINT);
+  const placed = placeTasks(day);
   let y = yy;
-  for (const hour of HOURS) {
+  HOURS.forEach((hour, i) => {
     const hh = String(hour <= 12 ? hour : hour - 12);
     c.text(hh, sx0 + 2.5, y - 7.2, 8.2, INK, 'bold');
     c.text(hour < 12 ? 'AM' : 'PM', sx0 + 2.5 + textWidth(hh, 8.2, 'bold') + 0.8, y - 7.2, 4.4, ACC, 'bold');
@@ -157,11 +162,16 @@ export function planPage(day: Day, signature?: string): SVGSVGElement {
       if (q === 2) c.line(sx0 + lab - 11, yb, sx1, yb, ACC, 0.75);
       else c.line(sx0 + lab, yb, sx1, yb, LINE, 0.3, '0.8 1.4');
     }
-    for (const q of [0, 1, 2, 3])
-      c.entry(day.schedule[slot(hour, q * 15)] ?? '', sx0 + lab + 3, y - (q + 1) * sh + 1.6, schedW - lab - 5, 6.2, 4.2);
+    for (const q of [0, 1, 2, 3]) {
+      const n = i * 4 + q, here = placed.filter(p => p.first <= n && p.last >= n);
+      const inset = here.length ? Math.max(...here.map(p => p.lane)) * 2.2 + 1.6 : 0;
+      const text = [...placed.filter(p => p.first === n).map(p => p.label), day.schedule[slotKey(n)]?.trim()].filter(Boolean).join('  ·  ');
+      c.entry(text, sx0 + lab + 3 + inset, y - (q + 1) * sh + 1.6, schedW - lab - 5 - inset, 6.2, 4.2);
+    }
     y -= 4 * sh;
     c.hline(sx0, sx1, y, INK, 0.8);
-  }
+  });
+  for (const p of placed) c.rect(sx0 + lab + 1.2 + p.lane * 2.2, yy - (p.last + 1) * sh + 0.6, 1.4, (p.last - p.first + 1) * sh - 1.2, ACC);
   c.text('12 AM', sx0 + 2.5, bottom - 7, 6, INK, 'bold');
   c.hline(sx0, sx1, yy, INK, 0.8);
   c.line(sx0 + lab, yy, sx0 + lab, bottom + 2, ACC, 0.6);

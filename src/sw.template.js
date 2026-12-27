@@ -6,11 +6,29 @@ const FILES = __FILES__;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    // 'reload' skips the HTTP cache. If any file fails, the install fails and the old version stays.
-    await cache.addAll(FILES.map(f => new Request(new URL(f, self.registration.scope), { cache: 'reload' })));
+    await fillCache(); // if any file fails, the install fails and the old version stays
     await self.skipWaiting();
   })());
+});
+
+const LOOSE = { ignoreSearch: true, ignoreVary: true };
+const address = file => new URL(file, self.registration.scope).href;
+
+/** Downloads whatever is missing. Run at install and at every start, because iOS may clear stored files. */
+async function fillCache() {
+  const cache = await caches.open(CACHE);
+  const missing = [];
+  for (const f of FILES) if (!await cache.match(address(f), LOOSE)) missing.push(f);
+  // 'reload' skips the HTTP cache
+  if (missing.length) await cache.addAll(missing.map(f => new Request(address(f), { cache: 'reload' })));
+}
+
+// The page asks "can you start offline?" and gets an answer based on the files really stored.
+self.addEventListener('message', event => {
+  if (event.data !== 'check-offline') return;
+  event.waitUntil(fillCache().then(
+    () => event.ports[0].postMessage({ ready: true }),
+    err => event.ports[0].postMessage({ ready: false, reason: String(err && err.message || err) })));
 });
 
 self.addEventListener('activate', event => {
@@ -27,8 +45,8 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = request.mode === 'navigate'
-      ? await cache.match(new URL('index.html', self.registration.scope).href)
-      : await cache.match(request, { ignoreSearch: true });
+      ? await cache.match(address('index.html'), LOOSE)
+      : await cache.match(request, LOOSE);
     return hit || fetch(request);
   })());
 });

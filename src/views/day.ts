@@ -1,5 +1,6 @@
 import { bigDate, dailyLine, smallDate, today } from '../dates';
 import { bar, h, SPREAD } from '../dom';
+import { periodOf, placeTasks, resolveTimes, slotKey, splitTime, type Period } from '../link';
 import { formatTime, HOURS, QUARTERS, slot, type Day, type Task } from '../model';
 
 export const PAGES = ['Plan', 'Schedule', 'Journal'];
@@ -15,7 +16,8 @@ function autosize(fields: Iterable<HTMLTextAreaElement>) {
   list.forEach((f, i) => { f.style.height = `${heights[i]}px`; });
 }
 
-export function dayView(day: Day, signature: string | undefined, changed: () => void): DayView {
+export function dayView(day: Day, signature: string | undefined, save: () => void): DayView {
+  const changed = () => { save(); showTasks(); };
   /** One ruled line of writing. Wraps when long; Return moves to the next line. */
   const line = (value: string, set: (v: string) => void, label: string, group: string) => {
     const f = h('textarea', { cls: 'line', rows: 1, 'aria-label': label, 'data-group': group, enterkeyhint: 'next', autocomplete: 'off' });
@@ -29,7 +31,7 @@ export function dayView(day: Day, signature: string | undefined, changed: () => 
     f.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
-      const all = [...el.querySelectorAll<HTMLElement>(`[data-group="${group}"]`)];
+      const all = [...el.querySelectorAll<HTMLElement>(`[data-group="${group}"]`)].filter(x => x.offsetParent);
       (all[all.indexOf(f) + 1] ?? f).focus();
       if (all.at(-1) === f) f.blur();
     });
@@ -40,25 +42,62 @@ export function dayView(day: Day, signature: string | undefined, changed: () => 
     h('h1', {}, bigDate(day.date)), h('span', { cls: 'small-date' }, smallDate(day.date)),
     sig && signature ? h('img', { cls: 'signature', src: signature, alt: 'My signature' }) : null);
 
+  // AM / PM buttons that sit above the number pad while a time is being typed
+  let choose: (p: Period) => void = () => {}, current = () => '';
+  const periods: (() => void)[] = [];
+  const periodButtons = (['AM', 'PM'] as const).map(p => {
+    const b = h('button', { cls: 'btn' }, p);
+    // Both keep the time field focused, so the keyboard stays open. (Cancelling pointerdown would cancel the tap in WebKit.)
+    b.addEventListener('touchend', e => { e.preventDefault(); choose(p); });
+    b.addEventListener('mousedown', e => e.preventDefault());
+    b.addEventListener('click', () => choose(p));
+    return b;
+  });
+  const ampm = h('div', { cls: 'ampm', hidden: true, role: 'group', 'aria-label': 'Morning or afternoon' }, ...periodButtons);
+  const markPeriod = () => periodButtons.forEach(b => {
+    b.classList.toggle('primary', b.textContent === current());
+    b.setAttribute('aria-pressed', String(b.textContent === current()));
+  });
+
   const taskRow = (t: Task, i: number, group: string, name: string) => {
     const pri = h('input', { cls: 'pri', maxlength: 3, 'aria-label': `${name} ${i + 1} priority`, autocapitalize: 'characters', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false' });
     pri.value = t.pri;
     pri.addEventListener('input', () => { t.pri = pri.value.toUpperCase(); changed(); });
     pri.addEventListener('blur', () => { pri.value = t.pri; });
     const time = (key: 'start' | 'end') => {
-      const f = h('input', { cls: 'time', maxlength: 5, inputmode: 'numeric', placeholder: ':', 'aria-label': `${name} ${i + 1} ${key} time`, autocomplete: 'off' });
-      f.value = t[key];
-      f.addEventListener('input', () => { t[key] = f.value; changed(); });
+      const f = h('input', { cls: 'time', maxlength: 8, inputmode: 'numeric', placeholder: ':', 'aria-label': `${name} ${i + 1} ${key} time`, autocomplete: 'off' });
+      let { time: typed, period } = splitTime(t[key]);
+      f.value = typed;
+      const store = (v: string) => {
+        const next = v && period ? `${v} ${period}` : v;
+        if (next !== t[key]) { t[key] = next; changed(); }
+      };
+      f.addEventListener('input', () => { if (!f.value) period = ''; store(f.value); });
       f.addEventListener('blur', () => {
-        const v = formatTime(f.value);
-        if (v !== t[key]) { t[key] = v; changed(); }
-        f.value = v;
+        const s = splitTime(f.value); // a real keyboard can type "7pm"
+        if (s.period) period = s.period;
+        f.value = formatTime(s.time);
+        store(f.value);
+        ampm.hidden = true;
       });
-      return f;
+      f.addEventListener('focus', () => {
+        choose = p => { period = p; store(f.value); markPeriod(); };
+        current = () => period || label.textContent || '';
+        markPeriod();
+        ampm.hidden = false;
+      });
+      const label = h('span', { cls: 'period', 'aria-hidden': 'true' });
+      return { field: h('span', { cls: 'time-cell' }, f, label), label };
     };
+    const start = time('start'), end = time('end');
+    periods.push(() => {
+      const r = resolveTimes(t);
+      start.label.textContent = r.start === null ? '' : periodOf(r.start);
+      end.label.textContent = r.end === null ? '' : periodOf(r.end);
+    });
     return h('div', { cls: 'task-row' }, pri,
       line(t.task, v => { t.task = v; }, `${name} ${i + 1} task`, group),
-      h('div', { cls: 'times' }, time('start'), h('span', { cls: 'dash', 'aria-hidden': 'true' }, '–'), time('end')));
+      h('div', { cls: 'times' }, start.field, h('span', { cls: 'dash', 'aria-hidden': 'true' }, '–'), end.field));
   };
   const taskList = (rows: Task[], title: string, group: string, name: string) => [
     bar(title),
@@ -82,10 +121,10 @@ export function dayView(day: Day, signature: string | undefined, changed: () => 
     const n = hour > 12 ? hour - 12 : hour, ap = hour < 12 ? 'AM' : 'PM';
     return h('div', { cls: 'hour', 'data-hour': hour }, ...QUARTERS.map(q => {
       const key = slot(hour, q);
-      return h('div', { cls: `slot q${q}` },
+      return h('div', { cls: `slot q${q}`, 'data-slot': key },
         h('span', { cls: 'when', 'aria-hidden': 'true' }, q ? String(q) : h('b', {}, String(n), h('i', {}, ap))),
-        line(day.schedule[key] ?? '', v => { if (v) day.schedule[key] = v; else delete day.schedule[key]; },
-          `${n}:${String(q).padStart(2, '0')} ${ap}`, 'schedule'));
+        h('div', { cls: 'entry' }, h('div', { cls: 'links' }), line(day.schedule[key] ?? '', v => { if (v) day.schedule[key] = v; else delete day.schedule[key]; },
+          `${n}:${String(q).padStart(2, '0')} ${ap}`, 'schedule')));
     }));
   });
   const schedule = h('section', { cls: 'sheet schedule', 'aria-label': 'Schedule' }, header('left'),
@@ -103,20 +142,54 @@ export function dayView(day: Day, signature: string | undefined, changed: () => 
 
   const pager = h('div', { cls: 'pager' }, plan, schedule, journal);
   const tabs = PAGES.map((name, i) => h('button', { role: 'tab', onclick: () => go(i, true) }, name));
-  const el = h('div', { cls: 'day' }, h('div', { cls: 'tabs', role: 'tablist', 'aria-label': 'Pages' }, ...tabs), pager);
+  const el = h('div', { cls: 'day' }, h('div', { cls: 'tabs', role: 'tablist', 'aria-label': 'Pages' }, ...tabs), pager, ampm);
 
+  let width = 0;
   const mark = () => tabs.forEach((t, i) => t.setAttribute('aria-selected', String(i === page)));
   const go = (i: number, smooth = false) => {
     page = i; mark();
     pager.scrollTo({ left: i * pager.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
   };
-  let width = 0;
   pager.addEventListener('scroll', () => {
     if (SPREAD.matches || pager.clientWidth !== width) return; // ignore the jump while the phone is rotating
     const i = Math.min(2, Math.max(0, Math.round(pager.scrollLeft / width)));
     if (i !== page) { page = i; mark(); }
   });
   mark();
+
+  /** Shows planned tasks on the schedule: the text at the start time, and a strip down to the end time. */
+  let shown = '';
+  function showTasks() {
+    periods.forEach(f => f());
+    if (!ampm.hidden) markPeriod();
+    const placed = placeTasks(day), key = JSON.stringify(placed);
+    if (key === shown) return;
+    shown = key;
+    schedule.querySelectorAll<HTMLElement>('.slot').forEach((row, n) => {
+      const here = placed.filter(p => p.first <= n && p.last >= n), starting = here.filter(p => p.first === n);
+      const entry = row.querySelector<HTMLElement>('.entry')!, own = row.querySelector('textarea')!;
+      entry.querySelectorAll('.strip').forEach(s => s.remove());
+      for (const p of here) {
+        const strip = h('i', { cls: 'strip' });
+        strip.style.left = `${p.lane * 5}px`;
+        entry.prepend(strip);
+      }
+      entry.style.paddingLeft = here.length ? `${Math.max(...here.map(p => p.lane)) * 5 + 3}px` : '';
+      entry.querySelector('.links')!.replaceChildren(...starting.map(p => h('button', {
+        cls: 'link', 'aria-label': `${p.label}, open in plan`, onclick: () => openTask(p.group, p.index),
+      }, p.label)));
+      // The task fills its line, as if written there. Anything already written on that line stays visible below it.
+      const hide = starting.length > 0 && !day.schedule[slotKey(n)] && document.activeElement !== own;
+      if (own.hidden !== hide) { own.hidden = hide; if (!hide && width) autosize([own]); }
+    });
+  }
+  function openTask(group: string, index: number) {
+    if (!SPREAD.matches) go(0);
+    const field = plan.querySelectorAll<HTMLElement>(`[data-group="${group}"]`)[index];
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
+  showTasks();
 
   return {
     el,

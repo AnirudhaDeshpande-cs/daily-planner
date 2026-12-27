@@ -98,7 +98,7 @@ test('inputs are 16px or more and targets are about 44px', async ({ page }) => {
   await go(page);
   const small = await page.evaluate(() => [
     ...[...document.querySelectorAll('input, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < 16 || e.getBoundingClientRect().height < 44),
-    ...[...document.querySelectorAll('button')].filter(e => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 40; }),
+    ...[...document.querySelectorAll('button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 40; }),
   ].map(e => e.outerHTML.slice(0, 90)));
   expect(small).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -221,7 +221,7 @@ test('reminds gently 14 days after the first entry', async ({ page }) => {
   await tap(page, 'Later');
   await page.reload();
   await expect(page.locator('.plan h1')).toHaveText('Jan 16th');
-  await expect(page.locator('.notice')).toBeHidden();
+  await expect(page.getByText("You haven't backed up")).toBeHidden();
 });
 
 test('works with the server gone, including a cold start', async ({}, info) => {

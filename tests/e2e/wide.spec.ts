@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('wide screens show the two-page spread, and rotating keeps it working', async ({ page }) => {
   await page.goto('./');
+  await page.getByRole('button', { name: 'OK', exact: true }).click(); // the offline notice, which moves the page
   const box = async (s: string) => (await page.locator(s).boundingBox())!;
   const [plan, sched, journal] = [await box('.plan .body'), await box('.schedule .body'), await box('.journal .body')];
   expect(plan.x + plan.width).toBeLessThanOrEqual(sched.x);

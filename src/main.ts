@@ -2,6 +2,7 @@ import { backupIsDue } from './backup';
 import { addDays, addMonths, daysInMonth, iso, MAX_YEAR, MIN_YEAR, parts, today } from './dates';
 import { h } from './dom';
 import { watchKeyboard } from './keyboard';
+import { isHomeScreenApp, offline, prepareOffline } from './offline';
 import { Store } from './store';
 import { monthView, yearView } from './views/calendar';
 import { dayView } from './views/day';
@@ -13,6 +14,7 @@ const store = new Store();
 const app = document.getElementById('app')!;
 const stage = h('main', {});
 const notice = h('div', { cls: 'notice', role: 'status', hidden: true });
+const offlineNotice = h('div', { cls: 'notice offline', role: 'status', hidden: true });
 
 let view: View = 'day', back: View = 'day';
 let date = today(), cal = parts(date);
@@ -29,7 +31,7 @@ const buttons: Record<string, HTMLButtonElement> = {
   page: h('button', { onclick: () => show(view === 'page' ? 'day' : 'page') }, 'Page'),
   settings: h('button', { onclick: () => { if (view !== 'settings') { back = view; show('settings'); } } }, 'Settings'),
 };
-app.append(notice, stage, h('nav', { 'aria-label': 'Planner' }, ...Object.values(buttons)));
+app.append(offlineNotice, notice, stage, h('nav', { 'aria-label': 'Planner' }, ...Object.values(buttons)));
 
 function step(n: number) {
   if (view === 'month') cal = { ...cal, ...addMonths(cal.y, cal.m, n) };
@@ -126,5 +128,28 @@ async function start() {
 }
 void start();
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator)
-  void navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(err => console.error('Offline setup failed', err));
+// Offline setup. Stays quiet when all is well; the first time, and on any problem, it says so.
+if (import.meta.env.PROD) {
+  const firstTime = !navigator.serviceWorker?.controller;
+  let announced = !firstTime;
+  const say = (text: string, label?: string, act?: () => void) => {
+    offlineNotice.replaceChildren(h('p', {}, text), ...(label ? [h('button', { cls: 'btn', onclick: act }, label)] : []));
+    offlineNotice.hidden = false;
+  };
+  const changed = () => {
+    if (offline.status === 'failed') { announced = false; say(`Not ready for offline use yet. ${offline.reason}`, 'Try again', prepare); }
+    else if (announced) offlineNotice.hidden = true;
+    else if (offline.status === 'preparing') say('Saving the planner for offline use. Keep it open and stay online…');
+    else {
+      announced = true;
+      say(isHomeScreenApp() ? 'Ready: the planner now works offline.'
+        : 'Ready offline in this browser. The Home Screen app stores its own copy, so open it once while online too.', 'OK', () => { offlineNotice.hidden = true; });
+    }
+    if (view === 'settings') void show('settings');
+  };
+  const prepare = () => void prepareOffline(changed);
+  prepare();
+  const retry = () => { if (offline.status === 'failed') prepare(); };
+  window.addEventListener('online', retry);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retry(); });
+}
